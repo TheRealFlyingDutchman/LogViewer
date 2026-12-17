@@ -4,9 +4,9 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
 using LogViewer.Infrastructure;
@@ -25,23 +25,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly DispatcherTimer searchDebounce;
     private readonly DispatcherTimer reloadDebounce;
     private readonly DispatcherTimer liveTimer;
+    private readonly List<MachineGroupViewModel> groups = new();
     private FileSystemWatcher? watcher;
     private volatile bool liveDirty;
     private volatile bool filesDirty;
 
+    /// <summary>Alle Einträge der angehakten Dateien, zeitlich sortiert (vor dem Filtern).</summary>
     private List<LogEntry> merged = new();
-    private bool compactAfterFilter;
     private LogFilter? currentFilter;
     private CancellationTokenSource? filterCts;
     private CancellationTokenSource? searchCts;
-    private readonly List<MachineGroupViewModel> groups = new();
 
     public MainViewModel(AppSettings settings)
     {
         this.settings = settings;
         dispatcher = Dispatcher.CurrentDispatcher;
-        searchDebounce = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => { searchDebounce!.Stop(); _ = ApplyFilterAsync(); }, dispatcher) { IsEnabled = false };
-        reloadDebounce = new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, (_, _) => { reloadDebounce!.Stop(); _ = ReloadAsync(); }, dispatcher) { IsEnabled = false };
+        searchDebounce = Debounce(250, () => _ = ApplyFilterAsync());
+        reloadDebounce = Debounce(150, () => _ = ReloadAsync());
         liveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(700), DispatcherPriority.Background, async (_, _) => await LiveTickAsync(), dispatcher);
 
         Levels = new[]
@@ -54,7 +54,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             new LevelToggleViewModel(LogLevel.Critical, "FTL", OnFilterChanged),
             new LevelToggleViewModel(LogLevel.Unknown, "?", OnFilterChanged),
         };
-        selectedTimeRange = TimeRange.All;
+        TimeFilter = new TimeFilterViewModel(DataRange);
+        TimeFilter.Changed += OnFilterChanged;
         colorByMachine = settings.ColorByMachine;
         fontSize = settings.FontSize;
         live = settings.Live;
@@ -62,55 +63,78 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         sidebarVisible = settings.SidebarVisible;
 
         OpenFolderCommand = new RelayCommand(OpenFolderDialog);
-        ReloadCommand = new RelayCommand(() => { if (FolderPath != null) OpenFolder(FolderPath, CheckedPaths()); }, () => FolderPath != null);
+        ReloadCommand = new RelayCommand(() => OpenFolder(FolderPath!, CheckedPaths()), () => FolderPath != null);
+        OpenInExplorerCommand = new RelayCommand(() => OpenWithShell("explorer.exe", $"\"{FolderPath}\""), () => FolderPath != null);
+        OpenConfigCommand = new RelayCommand(() => OpenWithShell(ConfigSource!), () => ConfigSource != null);
         ClearSearchCommand = new RelayCommand(() => SearchText = "");
         SearchCommand = new RelayCommand(() => { if (SearchAllLogs) _ = RunGlobalSearchAsync(); else { searchDebounce.Stop(); _ = ApplyFilterAsync(); } });
         CancelSearchCommand = new RelayCommand(() => searchCts?.Cancel(), () => IsSearching);
+        AllLevelsCommand = new RelayCommand(() => SetLevels(_ => true));
+        OnlyProblemsCommand = new RelayCommand(() => SetLevels(level => level >= LogLevel.Warning));
+        ShowOnlySelectedFilesCommand = new RelayCommand(ShowOnlySelectedFiles);
+        CheckSelectedCommand = new RelayCommand(() => SetChecked(SelectedFiles(), _ => true));
+        UncheckSelectedCommand = new RelayCommand(() => SetChecked(SelectedFiles(), _ => false));
+        ToggleSelectedCommand = new RelayCommand(ToggleSelectedChecked);
+        UncheckAllCommand = new RelayCommand(() => SetChecked(AllFiles, _ => false));
+        CheckTodayCommand = new RelayCommand(() => SetChecked(AllFiles, f => f.Info.LastWriteTime.Date == DateTime.Today));
+        RemoveColumnFilterCommand = new RelayCommand(p => { if (p is ColumnFilter filter) SetColumnFilter(filter.Column, null); });
+        ClearColumnFiltersCommand = new RelayCommand(() => { ClearColumnFilters(); OnFilterChanged(); }, () => ColumnFilters.Count > 0);
         ToggleDetailsCommand = new RelayCommand(() => DetailsVisible = !DetailsVisible);
         ToggleSidebarCommand = new RelayCommand(() => SidebarVisible = !SidebarVisible);
-        AllLevelsCommand = new RelayCommand(() => SetAllLevels(true));
-        OnlyProblemsCommand = new RelayCommand(() =>
-        {
-            foreach (var level in Levels) level.SetEnabledSilently(level.Level >= LogLevel.Warning);
-            OnFilterChanged();
-        });
-        ShowOnlySelectedFilesCommand = new RelayCommand(ShowOnlySelectedFiles);
-        CheckSelectedCommand = new RelayCommand(() => SetSelectedChecked(true));
-        UncheckSelectedCommand = new RelayCommand(() => SetSelectedChecked(false));
-        ToggleSelectedCommand = new RelayCommand(ToggleSelectedChecked);
-        UncheckAllCommand = new RelayCommand(() => SetChecked(AllFiles, false));
-        CheckTodayCommand = new RelayCommand(() => SetChecked(AllFiles, f => f.Info.LastWriteTime.Date == DateTime.Today));
-        OpenInExplorerCommand = new RelayCommand(() => { if (FolderPath != null) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{FolderPath}\"") { UseShellExecute = true }); }, () => FolderPath != null);
-        OpenConfigCommand = new RelayCommand(() => { if (ConfigSource != null) Process.Start(new ProcessStartInfo(ConfigSource) { UseShellExecute = true }); }, () => ConfigSource != null);
         ZoomInCommand = new RelayCommand(() => FontSize += 1);
         ZoomOutCommand = new RelayCommand(() => FontSize -= 1);
         ZoomResetCommand = new RelayCommand(() => FontSize = 12);
-        RemoveColumnFilterCommand = new RelayCommand(p => { if (p is ColumnFilter filter) SetColumnFilter(filter.Column, null); });
-        ClearColumnFiltersCommand = new RelayCommand(ClearColumnFilters, () => ColumnFilters.Count > 0);
-        SelectPresetCommand = new RelayCommand(p => { if (p is TimeRange range) { SelectedTimeRange = range; IsTimePopupOpen = false; } });
-        ApplyCustomRangeCommand = new RelayCommand(ApplyCustomRange);
-        ClearTimeRangeCommand = new RelayCommand(() => { SelectedTimeRange = TimeRange.All; IsTimePopupOpen = false; });
-        CustomFromNowCommand = new RelayCommand(() => { CustomFromDate = DateTime.Today; CustomFromTime = DateTime.Now.ToString("HH:mm"); });
-        CustomToNowCommand = new RelayCommand(() => { CustomToDate = DateTime.Today; CustomToTime = DateTime.Now.ToString("HH:mm"); });
-        CustomToOpenCommand = new RelayCommand(() => { CustomToDate = null; CustomToTime = ""; });
 
         if (live) liveTimer.Start();
     }
+
+    // ───────────── Commands ─────────────
+
+    public ICommand OpenFolderCommand { get; }
+    public ICommand ReloadCommand { get; }
+    public ICommand OpenInExplorerCommand { get; }
+    public ICommand OpenConfigCommand { get; }
+    public ICommand ClearSearchCommand { get; }
+    public ICommand SearchCommand { get; }
+    public ICommand CancelSearchCommand { get; }
+    public ICommand AllLevelsCommand { get; }
+    public ICommand OnlyProblemsCommand { get; }
+    public ICommand ShowOnlySelectedFilesCommand { get; }
+    public ICommand CheckSelectedCommand { get; }
+    public ICommand UncheckSelectedCommand { get; }
+    public ICommand ToggleSelectedCommand { get; }
+    public ICommand UncheckAllCommand { get; }
+    public ICommand CheckTodayCommand { get; }
+    public ICommand RemoveColumnFilterCommand { get; }
+    public ICommand ClearColumnFiltersCommand { get; }
+    public ICommand ToggleDetailsCommand { get; }
+    public ICommand ToggleSidebarCommand { get; }
+    public ICommand ZoomInCommand { get; }
+    public ICommand ZoomOutCommand { get; }
+    public ICommand ZoomResetCommand { get; }
 
     // ───────────── Zustand für die Ansicht ─────────────
 
     public EntryCollection Entries { get; } = new();
     public ObservableCollection<object> SidebarItems { get; } = new();
     public IReadOnlyList<LevelToggleViewModel> Levels { get; }
-    public IReadOnlyList<TimeRange> TimeRanges => TimeRange.Presets;
+    public TimeFilterViewModel TimeFilter { get; }
     public ObservableCollection<string> ConfigErrors { get; } = new();
     public ObservableCollection<SearchHit> SearchHits { get; } = new();
     public ObservableCollection<DetailField> DetailFields { get; } = new();
     /// <summary>Aktive Spaltenfilter (Chips unter der Filterleiste).</summary>
     public ObservableCollection<ColumnFilter> ColumnFilters { get; } = new();
     public bool HasColumnFilters => ColumnFilters.Count > 0;
+
+    /// <summary>Zusatzspalten aller angehakten Dateien (aus den Formaten). Die Ansicht legt dafür Tabellenspalten an.</summary>
+    public IReadOnlyList<string> PropertyColumns { get; private set; } = Array.Empty<string>();
+    public event Action? PropertyColumnsChanged;
     /// <summary>Die Ansicht markiert damit die Trichter in den Spaltenköpfen.</summary>
     public event Action? ColumnFiltersChanged;
+    /// <summary>Bittet die Ansicht, zu einem Eintrag zu scrollen.</summary>
+    public event Action<LogEntry>? ScrollToRequested;
+    /// <summary>Live: neue Einträge wurden unten angehängt.</summary>
+    public event Action? EntriesAppended;
 
     private ColumnFilterEditor? columnFilterEditor;
     public ColumnFilterEditor? ColumnFilterEditor { get => columnFilterEditor; private set => SetField(ref columnFilterEditor, value); }
@@ -118,19 +142,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool isColumnFilterOpen;
     public bool IsColumnFilterOpen { get => isColumnFilterOpen; set => SetField(ref isColumnFilterOpen, value); }
 
-    /// <summary>Zusatzspalten aller angehakten Dateien (aus den Formaten). Die Ansicht legt dafür Tabellenspalten an.</summary>
-    public IReadOnlyList<string> PropertyColumns { get; private set; } = Array.Empty<string>();
-    public event Action? PropertyColumnsChanged;
-    /// <summary>Bittet die Ansicht, zu einem Eintrag zu scrollen.</summary>
-    public event Action<LogEntry>? ScrollToRequested;
-    /// <summary>Live: neue Einträge wurden unten angehängt.</summary>
-    public event Action? EntriesAppended;
-
     private string? folderPath;
     public string? FolderPath { get => folderPath; private set { if (SetField(ref folderPath, value)) OnPropertyChanged(nameof(Title)); } }
+    public string Title => FolderPath == null ? "LogViewer" : $"{Path.GetFileName(FolderPath.TrimEnd('\\'))} – LogViewer";
     public string AppVersion => "v" + AppInfo.Version;
     public string AppFullVersion => "LogViewer " + AppInfo.FullVersion;
-    public string Title => FolderPath == null ? "LogViewer" : $"{Path.GetFileName(FolderPath.TrimEnd('\\'))} – LogViewer";
 
     private string? configSource;
     public string? ConfigSource { get => configSource; private set => SetField(ref configSource, value); }
@@ -158,55 +174,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             if (!SetField(ref searchAllLogs, value)) return;
             OnPropertyChanged(nameof(SearchHint));
-            _ = ApplyFilterAsync();
+            OnFilterChanged();
         }
     }
     public string SearchHint => SearchAllLogs ? "In allen Logs suchen … (Enter)" : "Angezeigte Logs filtern … (Strg+F)";
 
     private bool useRegex;
-    public bool UseRegex { get => useRegex; set { if (SetField(ref useRegex, value) && !SearchAllLogs && SearchText.Length > 0) _ = ApplyFilterAsync(); } }
+    public bool UseRegex { get => useRegex; set { if (SetField(ref useRegex, value) && !SearchAllLogs && SearchText.Length > 0) OnFilterChanged(); } }
 
     private string? searchError;
     public string? SearchError { get => searchError; private set => SetField(ref searchError, value); }
-
-    private TimeRange selectedTimeRange;
-    public TimeRange SelectedTimeRange
-    {
-        get => selectedTimeRange;
-        set
-        {
-            if (!SetField(ref selectedTimeRange, value)) return;
-            OnPropertyChanged(nameof(HasTimeFilter));
-            _ = ApplyFilterAsync();
-        }
-    }
-    public bool HasTimeFilter => !SelectedTimeRange.IsAll;
-
-    private bool isTimePopupOpen;
-    public bool IsTimePopupOpen
-    {
-        get => isTimePopupOpen;
-        set
-        {
-            if (!SetField(ref isTimePopupOpen, value) || !value) return;
-            PrefillCustomRange();
-        }
-    }
-
-    // Eigener Bereich (Popup): Datum aus dem Kalender, Uhrzeit als Text.
-    private DateTime? customFromDate;
-    public DateTime? CustomFromDate { get => customFromDate; set { if (SetField(ref customFromDate, value)) CustomRangeError = null; } }
-    private string customFromTime = "00:00";
-    public string CustomFromTime { get => customFromTime; set { if (SetField(ref customFromTime, value)) CustomRangeError = null; } }
-    private DateTime? customToDate;
-    public DateTime? CustomToDate { get => customToDate; set { if (SetField(ref customToDate, value)) CustomRangeError = null; } }
-    private string customToTime = "";
-    public string CustomToTime { get => customToTime; set { if (SetField(ref customToTime, value)) CustomRangeError = null; } }
-    private string? customRangeError;
-    public string? CustomRangeError { get => customRangeError; private set => SetField(ref customRangeError, value); }
-    /// <summary>Zeitspanne der geladenen Daten – Hinweis im Popup.</summary>
-    public string DataRangeText => merged.Count == 0 ? "Keine Daten geladen" :
-        "Geladene Daten: " + TimeRange.Describe(merged.FirstOrDefault(e => e.Timestamp != DateTime.MinValue)?.Timestamp ?? merged[0].Timestamp, merged[^1].Timestamp);
 
     private bool colorByMachine;
     /// <summary>Zeilen nach PC (true) oder nach Level (false) einfärben.</summary>
@@ -249,9 +226,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => fontSize;
         set
         {
-            value = Math.Clamp(value, 8, 24);
-            if (!SetField(ref fontSize, value)) return;
-            settings.FontSize = value;
+            if (!SetField(ref fontSize, Math.Clamp(value, 8, 24))) return;
+            settings.FontSize = fontSize;
             OnPropertyChanged(nameof(RowHeight));
         }
     }
@@ -267,15 +243,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public int SelectedDetailTab { get => selectedDetailTab; set => SetField(ref selectedDetailTab, value); }
 
     private LogEntry? selectedEntry;
-    public LogEntry? SelectedEntry
-    {
-        get => selectedEntry;
-        set
-        {
-            if (!SetField(ref selectedEntry, value)) return;
-            UpdateDetails();
-        }
-    }
+    public LogEntry? SelectedEntry { get => selectedEntry; set { if (SetField(ref selectedEntry, value)) UpdateDetails(); } }
     public string? SelectedException => SelectedEntry?.Exception;
     public string? SelectedRaw => SelectedEntry?.RawText;
     public bool HasSelectedException => !string.IsNullOrEmpty(SelectedEntry?.Exception);
@@ -290,134 +258,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private List<FileItemViewModel> CheckedFiles => AllFiles.Where(f => f.IsChecked).ToList();
     private List<string> CheckedPaths() => CheckedFiles.Select(f => f.Info.Path).ToList();
 
-    // ───────────── Commands ─────────────
-
-    public ICommand OpenFolderCommand { get; }
-    public ICommand ReloadCommand { get; }
-    public ICommand ClearSearchCommand { get; }
-    public ICommand SearchCommand { get; }
-    public ICommand CancelSearchCommand { get; }
-    public ICommand ToggleDetailsCommand { get; }
-    public ICommand ToggleSidebarCommand { get; }
-    public ICommand AllLevelsCommand { get; }
-    public ICommand OnlyProblemsCommand { get; }
-    public ICommand ShowOnlySelectedFilesCommand { get; }
-    public ICommand CheckSelectedCommand { get; }
-    public ICommand UncheckSelectedCommand { get; }
-    public ICommand ToggleSelectedCommand { get; }
-    public ICommand UncheckAllCommand { get; }
-    public ICommand CheckTodayCommand { get; }
-    public ICommand OpenInExplorerCommand { get; }
-    public ICommand OpenConfigCommand { get; }
-    public ICommand ZoomInCommand { get; }
-    public ICommand ZoomOutCommand { get; }
-    public ICommand ZoomResetCommand { get; }
-    public ICommand SelectPresetCommand { get; }
-    public ICommand RemoveColumnFilterCommand { get; }
-    public ICommand ClearColumnFiltersCommand { get; }
-
-    // ───────────── Spaltenfilter ─────────────
-
-    /// <summary>Werteliste der Spalte über alle geladenen Einträge berechnen und das Popup öffnen.</summary>
-    public async Task OpenColumnFilterAsync(string column)
-    {
-        var getter = LogColumns.Getter(column);
-        if (getter == null) return;
-        var source = merged;
-        var values = await Task.Run(() =>
-        {
-            var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var entry in source)
-            {
-                var value = getter(entry);
-                counts[value] = counts.TryGetValue(value, out var n) ? n + 1 : 1;
-            }
-            return counts.Select(kv => (kv.Key, kv.Value)).ToList();
-        });
-        var existing = ColumnFilters.FirstOrDefault(f => f.Column == column);
-        ColumnFilterEditor = new ColumnFilterEditor(column, values, existing,
-            result => { IsColumnFilterOpen = false; SetColumnFilter(column, result); },
-            () => IsColumnFilterOpen = false);
-        IsColumnFilterOpen = true;
-    }
-
-    /// <summary>Filter einer Spalte setzen (null = entfernen) und neu filtern.</summary>
-    public void SetColumnFilter(string column, ColumnFilter? filter)
-    {
-        var index = -1;
-        for (var i = 0; i < ColumnFilters.Count; i++)
-            if (ColumnFilters[i].Column == column) { index = i; break; }
-        if (filter == null) { if (index >= 0) ColumnFilters.RemoveAt(index); }
-        else if (index >= 0) ColumnFilters[index] = filter;
-        else ColumnFilters.Add(filter);
-        OnPropertyChanged(nameof(HasColumnFilters));
-        ColumnFiltersChanged?.Invoke();
-        _ = ApplyFilterAsync();
-    }
-
-    private void ClearColumnFilters()
-    {
-        ColumnFilters.Clear();
-        OnPropertyChanged(nameof(HasColumnFilters));
-        ColumnFiltersChanged?.Invoke();
-        _ = ApplyFilterAsync();
-    }
-
-    public ICommand ApplyCustomRangeCommand { get; }
-    public ICommand ClearTimeRangeCommand { get; }
-    public ICommand CustomFromNowCommand { get; }
-    public ICommand CustomToNowCommand { get; }
-    public ICommand CustomToOpenCommand { get; }
-
-    // ───────────── Zeitraum ─────────────
-
-    /// <summary>Popup vorbelegen: aktueller Filter, sonst ab Beginn der geladenen Daten.</summary>
-    private void PrefillCustomRange()
-    {
-        var (from, to) = SelectedTimeRange.Resolve(DateTime.Now);
-        if (from == null && to == null && merged.Count > 0 && merged.FirstOrDefault(e => e.Timestamp != DateTime.MinValue) is { } first)
-            from = first.Timestamp.AddTicks(-(first.Timestamp.Ticks % TimeSpan.TicksPerMinute));   // auf die Minute abrunden
-        from ??= DateTime.Today;
-        CustomFromDate = from.Value.Date;
-        CustomFromTime = TimeRange.FormatTime(from.Value, isEnd: false);
-        CustomToDate = to?.Date;
-        // Ende des Tages (z. B. „Gestern“) als leeres Feld = „ganzer Tag“.
-        CustomToTime = to == null || to.Value.TimeOfDay >= TimeSpan.FromDays(1) - TimeSpan.FromTicks(1) ? "" : TimeRange.FormatTime(to.Value, isEnd: true);
-        CustomRangeError = null;
-        OnPropertyChanged(nameof(DataRangeText));
-    }
-
-    private void ApplyCustomRange()
-    {
-        DateTime? from = null, to = null;
-        if (CustomFromDate is { } fromDate)
-        {
-            if (!TimeRange.TryParseTime(string.IsNullOrWhiteSpace(CustomFromTime) ? "0:00" : CustomFromTime, out var time)) { CustomRangeError = "Von-Uhrzeit nicht lesbar (z. B. 08:30 oder 8:30:15)."; return; }
-            from = fromDate.Date + time;
-        }
-        if (CustomToDate != null || !string.IsNullOrWhiteSpace(CustomToTime))
-        {
-            var date = (CustomToDate ?? CustomFromDate ?? DateTime.Today).Date;
-            if (string.IsNullOrWhiteSpace(CustomToTime)) to = date.AddDays(1).AddTicks(-1);
-            else if (TimeRange.TryParseTime(CustomToTime, out var time))
-                // „bis 12:30“ schließt die ganze Minute 12:30 ein, „bis 12:30:15“ die ganze Sekunde.
-                to = date + time + (CustomToTime.Count(c => c == ':') >= 2 ? TimeSpan.FromSeconds(1) : TimeSpan.FromMinutes(1)) - TimeSpan.FromTicks(1);
-            else { CustomRangeError = "Bis-Uhrzeit nicht lesbar (z. B. 12:30)."; return; }
-        }
-        if (from != null && to != null && from > to) { CustomRangeError = "„Von“ liegt nach „Bis“."; return; }
-        SelectedTimeRange = from == null && to == null ? TimeRange.All : TimeRange.Custom(from, to);
-        IsTimePopupOpen = false;
-    }
-
-    /// <summary>Rechtsklick „Ab hier“ / „Bis hier“: Zeitraum an einem Eintrag festmachen.</summary>
-    public void SetRangeBoundary(LogEntry entry, bool isStart)
-    {
-        if (entry.Timestamp == DateTime.MinValue) return;
-        var (from, to) = SelectedTimeRange.Resolve(DateTime.Now);
-        if (isStart) { from = entry.Timestamp; if (to < from) to = null; }
-        else { to = entry.Timestamp; if (from > to) from = null; }
-        SelectedTimeRange = TimeRange.Custom(from, to);
-    }
+    /// <summary>Erster und letzter Zeitstempel der geladenen Daten (Text vor dem ersten Eintrag zählt nicht).</summary>
+    private (DateTime First, DateTime Last)? DataRange() =>
+        merged.FirstOrDefault(e => e.Timestamp != DateTime.MinValue) is { } first ? (first.Timestamp, merged[^1].Timestamp) : null;
 
     // ───────────── Ordner & Dateien ─────────────
 
@@ -448,8 +291,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SearchStatus = "";
 
         var sameFolder = string.Equals(settings.LastFolder, folder, StringComparison.OrdinalIgnoreCase);
-        var wanted = checkedPaths ?? (sameFolder ? settings.CheckedFiles : null);
-        BuildSidebar(repository.Files, wanted);
+        BuildSidebar(repository.Files, checkedPaths ?? (sameFolder ? settings.CheckedFiles : null));
         settings.LastFolder = folder;
         settings.AddRecentFolder(folder);
         SetupWatcher(folder);
@@ -466,13 +308,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         groups.Clear();
         foreach (var byMachine in files.GroupBy(f => f.Machine, StringComparer.OrdinalIgnoreCase))
         {
-            var group = new MachineGroupViewModel(byMachine.Key, RebuildSidebarItems);
+            var group = new MachineGroupViewModel(byMachine.Key, RebuildSidebarItems, ScheduleReload);
             if (expanded.TryGetValue(group.Name, out var isExpanded)) group.IsExpanded = isExpanded;
-            foreach (var file in byMachine) group.Files.Add(new FileItemViewModel(file, group, OnFileCheckedChanged));
+            foreach (var file in byMachine) group.Files.Add(new FileItemViewModel(file, group));
             groups.Add(group);
             // Ohne gespeicherte Auswahl: je PC die neueste lesbare Datei jedes Formats (z. B. App-Log und Scanner-Log von heute).
             var toCheck = wantedSet == null
-                ? group.Files.Where(f => f.CanCheck).GroupBy(f => f.Info.FormatName).Select(g => g.OrderByDescending(f => f.Info.LastWriteTime).First())
+                ? group.Files.Where(f => f.CanCheck).GroupBy(f => f.Info.FormatName).Select(g => g.MaxBy(f => f.Info.LastWriteTime)!)
                 : group.Files.Where(f => wantedSet.Contains(f.Info.Path));
             foreach (var file in toCheck) file.SetChecked(true, notify: false);
         }
@@ -489,105 +331,99 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void OnFileCheckedChanged(FileItemViewModel _)
+    /// <summary>Angehakte Dateien haben sich geändert → kurz warten (mehrere Klicks bündeln) und neu laden.</summary>
+    private void ScheduleReload()
     {
         reloadDebounce.Stop();
         reloadDebounce.Start();
     }
 
-    private void SetChecked(IEnumerable<FileItemViewModel> files, bool value) => SetChecked(files, _ => value);
-
     private void SetChecked(IEnumerable<FileItemViewModel> files, Func<FileItemViewModel, bool> value)
     {
         foreach (var file in files.ToList()) file.SetChecked(value(file), notify: false);
-        OnFileCheckedChanged(null!);
+        ScheduleReload();
     }
 
     /// <summary>Ausgewählte Dateien (Mehrfachauswahl); ein ausgewählter PC steht für alle seine Dateien.</summary>
     private List<FileItemViewModel> SelectedFiles() =>
-        SidebarItems.OfType<MachineGroupViewModel>().Where(g => g.IsSelected).SelectMany(g => g.Files)
-            .Concat(AllFiles.Where(f => f.IsSelected)).Distinct().ToList();
+        groups.Where(g => g.IsSelected).SelectMany(g => g.Files).Concat(AllFiles.Where(f => f.IsSelected)).Distinct().ToList();
 
     private void ShowOnlySelectedFiles()
     {
         var selected = SelectedFiles().ToHashSet();
-        if (selected.Count == 0) return;
-        SetChecked(AllFiles, f => selected.Contains(f));
+        if (selected.Count > 0) SetChecked(AllFiles, selected.Contains);
     }
-
-    private void SetSelectedChecked(bool value) => SetChecked(SelectedFiles(), value);
 
     private void ToggleSelectedChecked()
     {
         var selected = SelectedFiles();
         if (selected.Count == 0) return;
-        var target = !selected.Where(f => f.CanCheck).All(f => f.IsChecked);
-        SetChecked(selected, target);
+        var check = !selected.Where(f => f.CanCheck).All(f => f.IsChecked);
+        SetChecked(selected, _ => check);
     }
 
-    // ───────────── Laden, Filtern ─────────────
+    // ───────────── Laden ─────────────
 
     /// <summary>Lädt die angehakten Dateien (fehlende werden geparst), führt sie zusammen und filtert.</summary>
     public async Task ReloadAsync()
     {
-        var files = CheckedFiles;
-        settings.CheckedFiles = files.Select(f => f.Info.Path).ToList();
+        var files = CheckedFiles.Select(f => f.Info).ToList();
+        settings.CheckedFiles = files.Select(f => f.Path).ToList();
+        var toLoad = files.Count(f => !repository.IsLoaded(f));
         IsBusy = true;
-        var total = files.Count(f => !repository.IsLoaded(f.Info));
-        BusyText = total > 0 ? $"Lade {total} Datei(en) …" : "Aktualisiere …";
+        BusyText = toLoad > 0 ? $"Lade {toLoad} Datei(en) …" : "Aktualisiere …";
         var watch = Stopwatch.StartNew();
-        IReadOnlyList<string> errors = Array.Empty<string>();
+        IReadOnlyList<string> errors;
+        bool released;
         await gate.WaitAsync();
         try
         {
-            var progress = new Progress<int>(done => BusyText = $"Lade Dateien … {done}/{total}");
-            errors = await repository.LoadAsync(files.Select(f => f.Info).ToList(), progress, CancellationToken.None);
-            var released = repository.Retain(files.Select(f => f.Info));
-            if (total > 0 || released) compactAfterFilter = true;
-            merged = await Task.Run(() => (List<LogEntry>)ToList(repository.Merge(files.Select(f => f.Info))));
+            errors = await repository.LoadAsync(files, new Progress<int>(done => BusyText = $"Lade Dateien … {done}/{toLoad}"), CancellationToken.None);
+            released = repository.Retain(files);
+            merged = await Task.Run(() => repository.Merge(files));
         }
         finally { gate.Release(); }
 
         foreach (var file in AllFiles) file.EntryCount = repository.IsLoaded(file.Info) ? repository.EntriesOf(file.Info).Count : -1;
         UpdatePropertyColumns(files);
         StatusFiles = $"{groups.Count} PCs · {files.Count}/{AllFiles.Count()} Dateien";
-        StatusMessage = errors.Count > 0 ? "Fehler beim Lesen: " + string.Join("; ", errors) : total > 0 ? $"{total} Datei(en) in {watch.Elapsed.TotalSeconds:0.00} s geladen" : "";
+        StatusMessage = errors.Count > 0 ? "Fehler beim Lesen: " + string.Join("; ", errors)
+            : toLoad > 0 ? $"{toLoad} Datei(en) in {watch.Elapsed.TotalSeconds:0.00} s geladen" : "";
         await ApplyFilterAsync();
         IsBusy = false;
-        if (compactAfterFilter)
-        {
-            // Nach dem Laden einmal gründlich aufräumen und freien Speicher an Windows zurückgeben
-            // (sonst hält .NET Reserve für Zwischenstände vom Parsen/Filtern im Prozess).
-            compactAfterFilter = false;
-            await Task.Run(() =>
-            {
-                System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
-                GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-            });
-        }
+
+        // Nach dem Laden/Freigeben einmal gründlich aufräumen und freien Speicher an Windows zurückgeben
+        // (sonst hält .NET Reserve für Zwischenstände vom Parsen/Filtern im Prozess).
+        if (toLoad > 0 || released) await Task.Run(CompactMemory);
     }
 
-    private static IReadOnlyList<LogEntry> ToList(IReadOnlyList<LogEntry> list) => list as List<LogEntry> ?? list.ToList();
-
-    private void UpdatePropertyColumns(IEnumerable<FileItemViewModel> files)
+    private static void CompactMemory()
     {
-        var columns = files.SelectMany(f => f.Info.PropertyNames).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
+
+    private void UpdatePropertyColumns(IEnumerable<LogFileInfo> files)
+    {
+        var columns = files.SelectMany(f => f.PropertyNames).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (columns.SequenceEqual(PropertyColumns, StringComparer.OrdinalIgnoreCase)) return;
         PropertyColumns = columns;
         PropertyColumnsChanged?.Invoke();
     }
 
+    // ───────────── Filtern ─────────────
+
     private void OnFilterChanged() => _ = ApplyFilterAsync();
 
-    private void SetAllLevels(bool value)
+    private void SetLevels(Func<LogLevel, bool> enabled)
     {
-        foreach (var level in Levels) level.SetEnabledSilently(value);
+        foreach (var level in Levels) level.SetEnabledSilently(enabled(level.Level));
         OnFilterChanged();
     }
 
     private LogFilter BuildFilter()
     {
-        var range = SelectedTimeRange.Resolve(DateTime.Now);
+        var (from, to) = TimeFilter.Selected.Resolve(DateTime.Now);
         var levels = new bool[Enum.GetValues<LogLevel>().Length];
         foreach (var level in Levels) levels[(int)level.Level] = level.IsEnabled;
         return new LogFilter
@@ -595,8 +431,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Levels = levels,
             Text = SearchAllLogs ? null : SearchText.Trim(),
             UseRegex = UseRegex,
-            From = range.From,
-            To = range.To,
+            From = from,
+            To = to,
             Columns = ColumnFilters.ToList(),
         };
     }
@@ -613,7 +449,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         LogFilter.Result result;
         try { result = await Task.Run(() => filter.Apply(source, cts.Token), cts.Token); }
         catch (OperationCanceledException) { return; }
-        catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { SearchError = "Der reguläre Ausdruck ist zu langsam."; return; }
+        catch (RegexMatchTimeoutException) { SearchError = "Der reguläre Ausdruck ist zu langsam."; return; }
         if (cts.IsCancellationRequested) return;
 
         currentFilter = filter;
@@ -625,10 +461,56 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         else SelectedEntry = null;
     }
 
-    private void UpdateStatusEntries()
-    {
+    private void UpdateStatusEntries() =>
         StatusEntries = merged.Count == Entries.Count ? $"{merged.Count:N0} Einträge" : $"{Entries.Count:N0} von {merged.Count:N0} Einträgen";
-        OnPropertyChanged(nameof(DataRangeText));
+
+    /// <summary>Alle Filter zurücksetzen (Level, Zeit, Spalten, Text), damit ein bestimmter Eintrag sichtbar wird.</summary>
+    private Task ResetFiltersAsync()
+    {
+        foreach (var level in Levels) level.SetEnabledSilently(true);
+        ClearColumnFilters();
+        TimeFilter.ResetSilently();
+        if (!SearchAllLogs) { searchText = ""; OnPropertyChanged(nameof(SearchText)); }
+        return ApplyFilterAsync();
+    }
+
+    // ───────────── Spaltenfilter ─────────────
+
+    /// <summary>Werteliste der Spalte über alle geladenen Einträge berechnen und das Popup öffnen.</summary>
+    public async Task OpenColumnFilterAsync(string column)
+    {
+        var getter = LogColumns.Getter(column);
+        if (getter == null) return;
+        var source = merged;
+        var values = await Task.Run(() => source.CountBy(getter, StringComparer.OrdinalIgnoreCase).Select(kv => (kv.Key, kv.Value)).ToList());
+        ColumnFilterEditor = new ColumnFilterEditor(column, values, ColumnFilters.FirstOrDefault(f => f.Column == column),
+            result => { IsColumnFilterOpen = false; SetColumnFilter(column, result); },
+            () => IsColumnFilterOpen = false);
+        IsColumnFilterOpen = true;
+    }
+
+    /// <summary>Filter einer Spalte setzen (null = entfernen) und neu filtern.</summary>
+    private void SetColumnFilter(string column, ColumnFilter? filter)
+    {
+        var existing = ColumnFilters.FirstOrDefault(f => f.Column == column);
+        if (existing != null && filter != null) ColumnFilters[ColumnFilters.IndexOf(existing)] = filter;
+        else if (existing != null) ColumnFilters.Remove(existing);
+        else if (filter != null) ColumnFilters.Add(filter);
+        ColumnFiltersUpdated();
+        OnFilterChanged();
+    }
+
+    private void ClearColumnFilters()
+    {
+        if (ColumnFilters.Count == 0) return;
+        ColumnFilters.Clear();
+        ColumnFiltersUpdated();
+    }
+
+    private void ColumnFiltersUpdated()
+    {
+        OnPropertyChanged(nameof(HasColumnFilters));
+        ColumnFiltersChanged?.Invoke();
     }
 
     // ───────────── Details ─────────────
@@ -636,8 +518,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void UpdateDetails()
     {
         DetailFields.Clear();
-        var entry = SelectedEntry;
-        if (entry != null)
+        if (SelectedEntry is { } entry)
         {
             DetailFields.Add(new("Zeit", entry.Timestamp == DateTime.MinValue ? "–" : entry.Timestamp.ToString("yyyy-MM-dd HH:mm:ss.fff")));
             DetailFields.Add(new("Level", entry.Level.ToString()));
@@ -668,7 +549,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (query.Length == 0 || FolderPath == null) { SearchStatus = ""; return; }
         if (UseRegex)
         {
-            try { _ = new System.Text.RegularExpressions.Regex(query); SearchError = null; }
+            try { _ = new Regex(query); SearchError = null; }
             catch (ArgumentException ex) { SearchError = "Ungültiger regulärer Ausdruck: " + ex.Message; return; }
         }
         var cts = searchCts = new CancellationTokenSource();
@@ -682,10 +563,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var files = repository.Files.ToList();
             var (hits, truncated) = await Task.Run(() => GlobalSearchService.SearchAsync(files, repository.Config, query, UseRegex,
                 batch => dispatcher.BeginInvoke(() => { if (!cts.IsCancellationRequested) foreach (var hit in batch) SearchHits.Add(hit); }), cts.Token));
-            SearchStatus = $"{hits:N0} Treffer für „{query}“ in {files.Count} Dateien ({watch.Elapsed.TotalSeconds:0.00} s)" + (truncated ? $" – auf {GlobalSearchService.MaxHits:N0} begrenzt" : "");
+            SearchStatus = $"{hits:N0} Treffer für „{query}“ in {files.Count} Dateien ({watch.Elapsed.TotalSeconds:0.00} s)"
+                + (truncated ? $" – auf {GlobalSearchService.MaxHits:N0} begrenzt" : "");
         }
         catch (OperationCanceledException) { SearchStatus = $"Suche abgebrochen – {SearchHits.Count:N0} Treffer bis dahin."; }
-        catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { SearchStatus = "Der reguläre Ausdruck ist zu langsam – Suche abgebrochen."; }
+        catch (RegexMatchTimeoutException) { SearchStatus = "Der reguläre Ausdruck ist zu langsam – Suche abgebrochen."; }
         finally { if (searchCts == cts) IsSearching = false; }
     }
 
@@ -701,24 +583,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             reloadDebounce.Stop();
             await ReloadAsync();
         }
-        var entries = repository.EntriesOf(file.Info);
-        var entry = FindByLine(entries, hit.LineNumber);
+        var entry = FindByLine(repository.EntriesOf(file.Info), hit.LineNumber);
         if (entry == null) return;
-        if (currentFilter != null && !currentFilter.Accepts(entry))
-        {
-            foreach (var level in Levels) level.SetEnabledSilently(true);
-            if (ColumnFilters.Count > 0)
-            {
-                ColumnFilters.Clear();
-                OnPropertyChanged(nameof(HasColumnFilters));
-                ColumnFiltersChanged?.Invoke();
-            }
-            selectedTimeRange = TimeRange.All;
-            OnPropertyChanged(nameof(SelectedTimeRange));
-            OnPropertyChanged(nameof(HasTimeFilter));
-            if (!SearchAllLogs) { searchText = ""; OnPropertyChanged(nameof(SearchText)); }
-            await ApplyFilterAsync();
-        }
+        if (currentFilter != null && !currentFilter.Accepts(entry)) await ResetFiltersAsync();
         SelectedEntry = entry;
         ScrollToRequested?.Invoke(entry);
     }
@@ -742,7 +609,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void SetupWatcher(string folder)
     {
         watcher?.Dispose();
-        watcher = new FileSystemWatcher(folder) { NotifyFilter = NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.FileName, IncludeSubdirectories = false };
+        watcher = new FileSystemWatcher(folder) { NotifyFilter = NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.FileName };
         watcher.Changed += (_, _) => liveDirty = true;
         watcher.Created += (_, _) => { filesDirty = true; liveDirty = true; };
         watcher.Deleted += (_, _) => filesDirty = true;
@@ -755,26 +622,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (!Live || FolderPath == null || IsBusy || (!liveDirty && !filesDirty)) return;
         if (!await gate.WaitAsync(0)) return;
         var rescan = filesDirty;
-        filesDirty = false;
-        liveDirty = false;
+        filesDirty = liveDirty = false;
         List<LogEntry> appended;
-        bool reloaded;
-        IReadOnlyList<LogFileInfo>? newFiles = null;
+        bool remerged;
+        IReadOnlyList<LogFileInfo>? newFiles;
         try
         {
             var files = CheckedFiles.Select(f => f.Info).ToList();
-            (appended, reloaded, newFiles) = await Task.Run(() =>
+            (appended, remerged, newFiles) = await Task.Run(() =>
             {
-                var added = repository.ReadAppended(files, out var wasReloaded);
-                return (added, wasReloaded, rescan ? repository.Rescan() : null);
+                var added = repository.ReadAppended(files, out var rotated);
+                return (added, rotated, rescan ? repository.Rescan() : null);
             });
-            if (reloaded || (appended.Count > 0 && merged.Count > 0 && appended.Min(e => e.Timestamp) < merged[^1].Timestamp))
+            // Rotation oder neue Einträge älter als das bisherige Ende (andere Datei) → sauber neu zusammenführen.
+            if (remerged || (appended.Count > 0 && merged.Count > 0 && appended.Min(e => e.Timestamp) < merged[^1].Timestamp))
             {
-                // Rotation oder Einträge älter als das bisherige Ende (andere Datei) → sauber neu zusammenführen.
-                merged = await Task.Run(() => (List<LogEntry>)ToList(repository.Merge(files)));
-                reloaded = true;
+                merged = await Task.Run(() => repository.Merge(files));
+                remerged = true;
             }
-            else if (appended.Count > 0)
+            else
             {
                 appended.Sort((a, b) => a.Timestamp.CompareTo(b.Timestamp));
                 merged.AddRange(appended);
@@ -784,19 +650,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         if (newFiles != null) BuildSidebar(newFiles, CheckedPaths());
         foreach (var file in CheckedFiles) file.EntryCount = repository.EntriesOf(file.Info).Count;
-        if (reloaded) { await ApplyFilterAsync(); return; }
+        if (remerged) { await ApplyFilterAsync(); return; }
         if (appended.Count == 0 || currentFilter == null) return;
 
+        // Nur die neuen Einträge filtern und anhängen – Auswahl und Scrollposition bleiben erhalten.
+        foreach (var entry in appended.Where(currentFilter.MatchesIgnoringLevel))
+            Levels.First(l => l.Level == entry.Level).Count++;
         var visible = appended.Where(currentFilter.Accepts).ToList();
-        foreach (var entry in appended)
-        {
-            var toggle = Levels.FirstOrDefault(l => l.Level == entry.Level);
-            if (toggle != null && (currentFilter.From == null || entry.Timestamp >= currentFilter.From) && (currentFilter.To == null || entry.Timestamp <= currentFilter.To)) toggle.Count++;
-        }
         Entries.Append(visible);
         UpdateStatusEntries();
         if (visible.Count > 0) EntriesAppended?.Invoke();
     }
+
+    // ───────────── Hilfen ─────────────
+
+    private DispatcherTimer Debounce(int milliseconds, Action action)
+    {
+        DispatcherTimer? timer = null;
+        timer = new DispatcherTimer(TimeSpan.FromMilliseconds(milliseconds), DispatcherPriority.Background, (_, _) => { timer!.Stop(); action(); }, dispatcher);
+        timer.Stop();
+        return timer;
+    }
+
+    private static void OpenWithShell(string file, string? arguments = null) =>
+        Process.Start(new ProcessStartInfo(file) { Arguments = arguments ?? "", UseShellExecute = true });
 
     public void Dispose()
     {

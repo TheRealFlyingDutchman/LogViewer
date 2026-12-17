@@ -19,7 +19,6 @@
     <SolidColorBrush x:Key="AccentSoftBrush" Color="#EAF1FF" />
     <SolidColorBrush x:Key="AccentSoftBorderBrush" Color="#BFD3FE" />
     <SolidColorBrush x:Key="SelectionBrush" Color="#DCE8FF" />
-    <SolidColorBrush x:Key="SelectionInactiveBrush" Color="#E8EEF7" />
 
     <!-- Log-Level: Text, Badge-Hintergrund, Zeilen-Tönung -->
     <SolidColorBrush x:Key="TraceBrush" Color="#94A3B8" />

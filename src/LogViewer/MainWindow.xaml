@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:LogViewer.ViewModels"
         xmlns:services="clr-namespace:LogViewer.Services"
+        xmlns:views="clr-namespace:LogViewer.Views"
         Title="{Binding Title}" Width="1400" Height="850" MinWidth="900" MinHeight="500"
         Background="{StaticResource WindowBrush}" Foreground="{StaticResource TextBrush}"
         FontFamily="{StaticResource UiFont}" FontSize="12.5"
@@ -198,14 +199,14 @@
                     <Button Style="{StaticResource GhostButton}" Content="Nur Probleme" Command="{Binding OnlyProblemsCommand}" Padding="8,2" MinHeight="24" ToolTip="Warning, Error, Critical" />
                     <Border Style="{StaticResource Separator}" />
                     <!-- Zeitraum: Knopf zeigt den aktiven Bereich, Klick öffnet Schnellauswahl + Kalender mit Uhrzeit -->
-                    <ToggleButton x:Name="TimeButton" IsChecked="{Binding IsTimePopupOpen}" ToolTip="Zeitraum filtern"
+                    <ToggleButton x:Name="TimeButton" IsChecked="{Binding TimeFilter.IsPopupOpen}" ToolTip="Zeitraum filtern"
                                   IsHitTestVisible="{Binding IsOpen, ElementName=TimePopup, Converter={StaticResource InvertBool}}">
                         <ToggleButton.Style>
                             <Style TargetType="ToggleButton" BasedOn="{StaticResource OutlineButton}">
                                 <Setter Property="MinHeight" Value="26" />
                                 <Setter Property="Padding" Value="9,2" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding HasTimeFilter}" Value="True">
+                                    <DataTrigger Binding="{Binding TimeFilter.HasFilter}" Value="True">
                                         <Setter Property="Background" Value="{StaticResource AccentSoftBrush}" />
                                         <Setter Property="BorderBrush" Value="{StaticResource AccentSoftBorderBrush}" />
                                         <Setter Property="Foreground" Value="{StaticResource AccentHoverBrush}" />
@@ -215,138 +216,16 @@
                         </ToggleButton.Style>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE787;" FontSize="13" Margin="0,0,7,0" />
-                            <TextBlock Text="{Binding SelectedTimeRange.Label}" />
+                            <TextBlock Text="{Binding TimeFilter.Selected.Label}" />
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE70D;" FontSize="9" Margin="8,1,0,0" Opacity="0.7" />
                         </StackPanel>
                     </ToggleButton>
-                    <Button Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="10" Command="{Binding ClearTimeRangeCommand}" ToolTip="Zeitfilter entfernen"
-                            Visibility="{Binding HasTimeFilter, Converter={StaticResource Visible}}" Margin="2,0,0,0" />
+                    <Button Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="10" Command="{Binding TimeFilter.ClearCommand}" ToolTip="Zeitfilter entfernen"
+                            Visibility="{Binding TimeFilter.HasFilter, Converter={StaticResource Visible}}" Margin="2,0,0,0" />
 
-                    <Popup x:Name="TimePopup" IsOpen="{Binding IsTimePopupOpen}" Placement="Bottom" VerticalOffset="6"
-                           StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" Opened="TimePopup_Opened">
-                        <Border Style="{StaticResource Card}" CornerRadius="10" Margin="0,0,12,12" Padding="0">
-                            <Border.Effect>
-                                <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.16" Direction="270" />
-                            </Border.Effect>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <!-- Schnellauswahl -->
-                                <Border Background="{StaticResource SurfaceAltBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0" CornerRadius="10,0,0,10" Padding="8,12">
-                                    <StackPanel Width="160">
-                                        <TextBlock Style="{StaticResource SectionTitle}" Text="SCHNELLAUSWAHL" Margin="8,0,0,8" />
-                                        <ItemsControl ItemsSource="{Binding TimeRanges}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Button Command="{Binding DataContext.SelectPresetCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
-                                                            HorizontalContentAlignment="Left" Padding="8,5" MinHeight="26">
-                                                        <Button.Style>
-                                                            <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
-                                                                <Setter Property="HorizontalAlignment" Value="Stretch" />
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Value="True">
-                                                                        <DataTrigger.Binding>
-                                                                            <MultiBinding Converter="{StaticResource SameObject}">
-                                                                                <Binding />
-                                                                                <Binding Path="DataContext.SelectedTimeRange" RelativeSource="{RelativeSource AncestorType=Window}" />
-                                                                            </MultiBinding>
-                                                                        </DataTrigger.Binding>
-                                                                        <Setter Property="Background" Value="{StaticResource AccentSoftBrush}" />
-                                                                        <Setter Property="Foreground" Value="{StaticResource AccentHoverBrush}" />
-                                                                        <Setter Property="FontWeight" Value="SemiBold" />
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </Button.Style>
-                                                        <TextBlock Text="{Binding Label}" HorizontalAlignment="Left" />
-                                                    </Button>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- Eigener Zeitraum: Kalender (Bereich ziehen) -->
-                                <StackPanel Grid.Column="1" Margin="16,12,8,12">
-                                    <TextBlock Style="{StaticResource SectionTitle}" Text="EIGENER ZEITRAUM" Margin="0,0,0,2" />
-                                    <TextBlock Text="Tag anklicken oder Bereich ziehen" Foreground="{StaticResource TextFaintBrush}" FontSize="11.5" />
-                                    <Calendar x:Name="RangeCalendar" SelectionMode="SingleRange" Margin="0,6,0,0"
-                                              SelectedDatesChanged="RangeCalendar_SelectedDatesChanged" FirstDayOfWeek="Monday" IsTodayHighlighted="True" />
-                                </StackPanel>
-
-                                <!-- Uhrzeiten -->
-                                <DockPanel Grid.Column="2" Margin="8,12,16,14" Width="250">
-                                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-                                        <Button Style="{StaticResource OutlineButton}" Content="Alles anzeigen" Command="{Binding ClearTimeRangeCommand}" Margin="0,0,8,0" />
-                                        <Button Style="{StaticResource PrimaryButton}" Content="Übernehmen" Command="{Binding ApplyCustomRangeCommand}" />
-                                    </StackPanel>
-                                    <StackPanel>
-                                        <TextBlock Style="{StaticResource SectionTitle}" Text="VON" Margin="0,0,0,6" />
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="86" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <Border Style="{StaticResource InputBorder}" Height="28" Margin="0,0,6,0" Background="{StaticResource SurfaceAltBrush}">
-                                                <TextBlock Text="{Binding CustomFromDate, StringFormat=dd.MM.yyyy, TargetNullValue=offen}" VerticalAlignment="Center" Margin="9,0" />
-                                            </Border>
-                                            <Border Grid.Column="1" Style="{StaticResource InputBorder}" Height="28">
-                                                <Grid>
-                                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE823;" FontSize="11" Foreground="{StaticResource TextFaintBrush}" HorizontalAlignment="Left" Margin="8,0,0,0" />
-                                                    <TextBox x:Name="FromTimeBox" Style="{StaticResource SearchBox}" Text="{Binding CustomFromTime, UpdateSourceTrigger=PropertyChanged}" Margin="26,0,6,0"
-                                                             ToolTip="Uhrzeit, z. B. 08:30 oder 8:30:15">
-                                                        <TextBox.InputBindings>
-                                                            <KeyBinding Key="Enter" Command="{Binding ApplyCustomRangeCommand}" />
-                                                        </TextBox.InputBindings>
-                                                    </TextBox>
-                                                </Grid>
-                                            </Border>
-                                            <Button Grid.Column="2" Style="{StaticResource GhostButton}" Content="Jetzt" Command="{Binding CustomFromNowCommand}" Padding="6,2" MinHeight="26" Margin="2,0,0,0" FontSize="11.5" />
-                                        </Grid>
-
-                                        <TextBlock Style="{StaticResource SectionTitle}" Text="BIS" Margin="0,14,0,6" />
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="86" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <Border Style="{StaticResource InputBorder}" Height="28" Margin="0,0,6,0" Background="{StaticResource SurfaceAltBrush}">
-                                                <TextBlock Text="{Binding CustomToDate, StringFormat=dd.MM.yyyy, TargetNullValue=offen}" VerticalAlignment="Center" Margin="9,0" />
-                                            </Border>
-                                            <Border Grid.Column="1" Style="{StaticResource InputBorder}" Height="28">
-                                                <Grid>
-                                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE823;" FontSize="11" Foreground="{StaticResource TextFaintBrush}" HorizontalAlignment="Left" Margin="8,0,0,0" />
-                                                    <TextBox x:Name="ToTimeBox" Style="{StaticResource SearchBox}" Text="{Binding CustomToTime, UpdateSourceTrigger=PropertyChanged}" Margin="26,0,6,0"
-                                                             ToolTip="Leer = Ende des Tages">
-                                                        <TextBox.InputBindings>
-                                                            <KeyBinding Key="Enter" Command="{Binding ApplyCustomRangeCommand}" />
-                                                        </TextBox.InputBindings>
-                                                    </TextBox>
-                                                    <TextBlock Text="--:--" Foreground="{StaticResource TextFaintBrush}" VerticalAlignment="Center" Margin="28,0,0,0" IsHitTestVisible="False"
-                                                               Visibility="{Binding CustomToTime, Converter={StaticResource Visible}, ConverterParameter=invert}" />
-                                                </Grid>
-                                            </Border>
-                                            <Button Grid.Column="2" Style="{StaticResource GhostButton}" Content="Jetzt" Command="{Binding CustomToNowCommand}" Padding="6,2" MinHeight="26" Margin="2,0,0,0" FontSize="11.5" />
-                                        </Grid>
-                                        <Button Style="{StaticResource GhostButton}" Command="{Binding CustomToOpenCommand}" HorizontalAlignment="Left" Padding="2,1" MinHeight="20" Margin="-2,4,0,0">
-                                            <TextBlock Text="Bis offen lassen (neue Zeilen live)" Foreground="{StaticResource AccentBrush}" FontSize="11.5" />
-                                        </Button>
-
-                                        <TextBlock Text="{Binding CustomRangeError}" Foreground="{StaticResource ErrorBrush}" TextWrapping="Wrap" Margin="0,8,0,0"
-                                                   Visibility="{Binding CustomRangeError, Converter={StaticResource Visible}}" />
-                                        <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="6" Padding="8,6" Margin="0,12,0,0">
-                                            <TextBlock Text="{Binding DataRangeText}" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" TextWrapping="Wrap" />
-                                        </Border>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Grid>
-                        </Border>
+                    <Popup x:Name="TimePopup" IsOpen="{Binding TimeFilter.IsPopupOpen}" Placement="Bottom" VerticalOffset="6"
+                           StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                        <views:TimeFilterPanel DataContext="{Binding TimeFilter}" />
                     </Popup>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
@@ -427,89 +306,8 @@
 
         <!-- Spaltenfilter-Popup (Excel-artig): Werte anhaken, suchen, optional „enthält“ -->
         <Popup x:Name="ColumnFilterPopup" IsOpen="{Binding IsColumnFilterOpen}" StaysOpen="False" Placement="Bottom" VerticalOffset="2"
-               AllowsTransparency="True" PopupAnimation="Fade" Opened="ColumnFilterPopup_Opened">
-            <Border Style="{StaticResource Card}" CornerRadius="10" Margin="0,0,12,12" Width="300" DataContext="{Binding ColumnFilterEditor}">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.16" Direction="270" />
-                </Border.Effect>
-                <DockPanel Margin="12,10,12,12">
-                    <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" FontWeight="SemiBold" Margin="0,0,0,8" />
-                    <Border DockPanel.Dock="Top" Style="{StaticResource InputBorder}" Height="28">
-                        <Grid>
-                            <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="11" Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Left" Margin="9,0,0,0" />
-                            <TextBox x:Name="ColumnFilterSearch" Style="{StaticResource SearchBox}" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Margin="28,0,8,0">
-                                <TextBox.InputBindings>
-                                    <KeyBinding Key="Enter" Command="{Binding ApplyCommand}" />
-                                    <KeyBinding Key="Escape" Command="{Binding CancelCommand}" />
-                                </TextBox.InputBindings>
-                            </TextBox>
-                            <TextBlock Text="Werte suchen …" Foreground="{StaticResource TextFaintBrush}" VerticalAlignment="Center" Margin="30,0,0,0" IsHitTestVisible="False"
-                                       Visibility="{Binding SearchText, Converter={StaticResource Visible}, ConverterParameter=invert}" />
-                        </Grid>
-                    </Border>
-                    <CheckBox DockPanel.Dock="Top" IsChecked="{Binding UseContains}" Margin="2,8,0,0" Visibility="{Binding HasSearch, Converter={StaticResource Visible}}">
-                        <TextBlock Text="{Binding ContainsLabel}" TextTrimming="CharacterEllipsis" MaxWidth="250" />
-                    </CheckBox>
-
-                    <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
-                        <TextBlock Text="{Binding TruncatedHint}" Foreground="{StaticResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Visibility="{Binding IsTruncated, Converter={StaticResource Visible}}" />
-                        <DockPanel>
-                            <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Content="Filter entfernen" Command="{Binding ClearCommand}" Padding="6,2" />
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Style="{StaticResource OutlineButton}" Content="Abbrechen" Command="{Binding CancelCommand}" Margin="0,0,6,0" />
-                                <Button Style="{StaticResource PrimaryButton}" Content="OK" Command="{Binding ApplyCommand}" Padding="18,5" />
-                            </StackPanel>
-                        </DockPanel>
-                    </StackPanel>
-
-                    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Margin="0,8,0,0">
-                        <DockPanel>
-                            <Border DockPanel.Dock="Top" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="8,5" Background="{StaticResource SurfaceAltBrush}" CornerRadius="6,6,0,0">
-                                <CheckBox IsChecked="{Binding AllChecked}" Content="(Alle auswählen)" FontWeight="SemiBold" />
-                            </Border>
-                            <Grid>
-                                <ListBox ItemsSource="{Binding Items}" BorderThickness="0" Background="Transparent" MaxHeight="230" MinHeight="60"
-                                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                                    <ListBox.ItemContainerStyle>
-                                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource PlainListItem}">
-                                            <Setter Property="Padding" Value="8,3" />
-                                            <Setter Property="BorderThickness" Value="0" />
-                                        </Style>
-                                    </ListBox.ItemContainerStyle>
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <CheckBox IsChecked="{Binding IsChecked}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                                                <Grid Width="210">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Display}">
-                                                        <TextBlock.Style>
-                                                            <Style TargetType="TextBlock">
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding IsEmpty}" Value="True">
-                                                                        <Setter Property="FontStyle" Value="Italic" />
-                                                                        <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </TextBlock.Style>
-                                                    </TextBlock>
-                                                    <TextBlock Grid.Column="1" Text="{Binding Count, StringFormat={}{0:N0}}" Foreground="{StaticResource TextFaintBrush}" Margin="8,0,0,0" />
-                                                </Grid>
-                                            </CheckBox>
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
-                                <TextBlock Text="Keine passenden Werte" Foreground="{StaticResource TextFaintBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                           Visibility="{Binding HasNoItems, Converter={StaticResource Visible}}" />
-                            </Grid>
-                        </DockPanel>
-                    </Border>
-                </DockPanel>
-            </Border>
+               AllowsTransparency="True" PopupAnimation="Fade">
+            <views:ColumnFilterPanel DataContext="{Binding ColumnFilterEditor}" />
         </Popup>
 
         <!-- ═════════ Fehler in LogFormats.json ═════════ -->

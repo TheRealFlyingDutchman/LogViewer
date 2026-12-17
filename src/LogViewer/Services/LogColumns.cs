@@ -36,7 +36,4 @@ public static class LogColumns
     };
 
     private static Func<LogEntry, string> PropertyGetter(string name) => e => e[name] ?? "";
-
-    /// <summary>Spalten, deren Werte sich als Liste zum Anhaken eignen (Zeit hat den Zeitfilter, Level die Pillen).</summary>
-    public static bool SupportsValueList(string column) => column is not (Time or Level);
 }

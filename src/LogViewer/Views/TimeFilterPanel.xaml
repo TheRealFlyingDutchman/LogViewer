@@ -1,0 +1,129 @@
+<UserControl x:Class="LogViewer.Views.TimeFilterPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsVisibleChanged="Panel_IsVisibleChanged">
+    <!-- Inhalt des Zeitfilter-Popups. DataContext: TimeFilterViewModel -->
+    <Border Style="{StaticResource Card}" CornerRadius="10" Margin="0,0,12,12" Padding="0">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.16" Direction="270" />
+        </Border.Effect>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Schnellauswahl -->
+            <Border Background="{StaticResource SurfaceAltBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0" CornerRadius="10,0,0,10" Padding="8,12">
+                <StackPanel Width="160">
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="SCHNELLAUSWAHL" Margin="8,0,0,8" />
+                    <ItemsControl ItemsSource="{Binding Presets}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Command="{Binding DataContext.SelectPresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                        HorizontalContentAlignment="Left" Padding="8,5" MinHeight="26">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                            <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                            <Style.Triggers>
+                                                <DataTrigger Value="True">
+                                                    <DataTrigger.Binding>
+                                                        <MultiBinding Converter="{StaticResource SameObject}">
+                                                            <Binding />
+                                                            <Binding Path="DataContext.Selected" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                        </MultiBinding>
+                                                    </DataTrigger.Binding>
+                                                    <Setter Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                                    <Setter Property="Foreground" Value="{StaticResource AccentHoverBrush}" />
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                    <TextBlock Text="{Binding Label}" HorizontalAlignment="Left" />
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- Eigener Zeitraum: Kalender (Bereich ziehen) -->
+            <StackPanel Grid.Column="1" Margin="16,12,8,12">
+                <TextBlock Style="{StaticResource SectionTitle}" Text="EIGENER ZEITRAUM" Margin="0,0,0,2" />
+                <TextBlock Text="Tag anklicken oder Bereich ziehen" Foreground="{StaticResource TextFaintBrush}" FontSize="11.5" />
+                <Calendar x:Name="RangeCalendar" SelectionMode="SingleRange" Margin="0,6,0,0"
+                          SelectedDatesChanged="RangeCalendar_SelectedDatesChanged" FirstDayOfWeek="Monday" IsTodayHighlighted="True" />
+            </StackPanel>
+
+            <!-- Uhrzeiten -->
+            <DockPanel Grid.Column="2" Margin="8,12,16,14" Width="250">
+                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                    <Button Style="{StaticResource OutlineButton}" Content="Alles anzeigen" Command="{Binding ClearCommand}" Margin="0,0,8,0" />
+                    <Button Style="{StaticResource PrimaryButton}" Content="Übernehmen" Command="{Binding ApplyCustomCommand}" />
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="VON" Margin="0,0,0,6" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="86" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource InputBorder}" Height="28" Margin="0,0,6,0" Background="{StaticResource SurfaceAltBrush}">
+                            <TextBlock Text="{Binding FromDate, StringFormat=dd.MM.yyyy, TargetNullValue=offen}" VerticalAlignment="Center" Margin="9,0" />
+                        </Border>
+                        <Border Grid.Column="1" Style="{StaticResource InputBorder}" Height="28">
+                            <Grid>
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE823;" FontSize="11" Foreground="{StaticResource TextFaintBrush}" HorizontalAlignment="Left" Margin="8,0,0,0" />
+                                <TextBox x:Name="FromTimeBox" Style="{StaticResource SearchBox}" Text="{Binding FromTime, UpdateSourceTrigger=PropertyChanged}" Margin="26,0,6,0"
+                                         ToolTip="Uhrzeit, z. B. 08:30 oder 8:30:15">
+                                    <TextBox.InputBindings>
+                                        <KeyBinding Key="Enter" Command="{Binding ApplyCustomCommand}" />
+                                    </TextBox.InputBindings>
+                                </TextBox>
+                            </Grid>
+                        </Border>
+                        <Button Grid.Column="2" Style="{StaticResource GhostButton}" Content="Jetzt" Command="{Binding FromNowCommand}" Padding="6,2" MinHeight="26" Margin="2,0,0,0" FontSize="11.5" />
+                    </Grid>
+
+                    <TextBlock Style="{StaticResource SectionTitle}" Text="BIS" Margin="0,14,0,6" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="86" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource InputBorder}" Height="28" Margin="0,0,6,0" Background="{StaticResource SurfaceAltBrush}">
+                            <TextBlock Text="{Binding ToDate, StringFormat=dd.MM.yyyy, TargetNullValue=offen}" VerticalAlignment="Center" Margin="9,0" />
+                        </Border>
+                        <Border Grid.Column="1" Style="{StaticResource InputBorder}" Height="28">
+                            <Grid>
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE823;" FontSize="11" Foreground="{StaticResource TextFaintBrush}" HorizontalAlignment="Left" Margin="8,0,0,0" />
+                                <TextBox x:Name="ToTimeBox" Style="{StaticResource SearchBox}" Text="{Binding ToTime, UpdateSourceTrigger=PropertyChanged}" Margin="26,0,6,0"
+                                         ToolTip="Leer = Ende des Tages">
+                                    <TextBox.InputBindings>
+                                        <KeyBinding Key="Enter" Command="{Binding ApplyCustomCommand}" />
+                                    </TextBox.InputBindings>
+                                </TextBox>
+                                <TextBlock Text="--:--" Foreground="{StaticResource TextFaintBrush}" VerticalAlignment="Center" Margin="28,0,0,0" IsHitTestVisible="False"
+                                           Visibility="{Binding ToTime, Converter={StaticResource Visible}, ConverterParameter=invert}" />
+                            </Grid>
+                        </Border>
+                        <Button Grid.Column="2" Style="{StaticResource GhostButton}" Content="Jetzt" Command="{Binding ToNowCommand}" Padding="6,2" MinHeight="26" Margin="2,0,0,0" FontSize="11.5" />
+                    </Grid>
+                    <Button Style="{StaticResource GhostButton}" Command="{Binding ToOpenCommand}" HorizontalAlignment="Left" Padding="2,1" MinHeight="20" Margin="-2,4,0,0">
+                        <TextBlock Text="Bis offen lassen (neue Zeilen live)" Foreground="{StaticResource AccentBrush}" FontSize="11.5" />
+                    </Button>
+
+                    <TextBlock Text="{Binding Error}" Foreground="{StaticResource ErrorBrush}" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Visibility="{Binding Error, Converter={StaticResource Visible}}" />
+                    <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="6" Padding="8,6" Margin="0,12,0,0">
+                        <TextBlock Text="{Binding DataRangeText}" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" TextWrapping="Wrap" />
+                    </Border>
+                </StackPanel>
+            </DockPanel>
+        </Grid>
+    </Border>
+</UserControl>

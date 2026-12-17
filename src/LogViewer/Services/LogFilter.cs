@@ -25,14 +25,15 @@ public sealed class LogFilter
         ? regex ??= new Regex(Text, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))
         : null;
 
+    private Utf8TextMatcher? matcher;
+    private Utf8TextMatcher Matcher => matcher ??= new Utf8TextMatcher(Text ?? "");
+
     public sealed record Result(List<LogEntry> Entries, int[] LevelCounts);
 
-    /// <summary>Filtert; <see cref="Result.LevelCounts"/> zählt je Level die Treffer von Text und Zeit (vor dem Level-Filter).</summary>
+    /// <summary>Filtert; <see cref="Result.LevelCounts"/> zählt je Level alle Treffer der übrigen Filter (für die Zahlen an den Level-Pillen).</summary>
     public Result Apply(IReadOnlyList<LogEntry> source, CancellationToken token)
     {
-        var regex = Regex;
-        var text = string.IsNullOrEmpty(Text) ? null : Text;
-        _ = Matcher;   // vor dem parallelen Teil anlegen
+        _ = Regex; _ = Matcher;   // vor dem parallelen Teil anlegen
         var levelCount = Enum.GetValues<LogLevel>().Length;
         const int chunkSize = 50_000;
         var chunks = (source.Count + chunkSize - 1) / chunkSize;
@@ -47,10 +48,7 @@ public sealed class LogFilter
             for (var i = chunk * chunkSize; i < end; i++)
             {
                 var entry = source[i];
-                if (From is { } from && entry.Timestamp < from) continue;
-                if (To is { } to && entry.Timestamp > to) continue;
-                if (text != null && !Matches(entry, text, regex)) continue;
-                if (!MatchesColumns(entry)) continue;
+                if (!MatchesIgnoringLevel(entry)) continue;
                 local[(int)entry.Level]++;
                 if (Levels[(int)entry.Level]) list.Add(entry);
             }
@@ -67,29 +65,21 @@ public sealed class LogFilter
         return new Result(result, total);
     }
 
-    private bool MatchesColumns(LogEntry entry)
+    /// <summary>Einzelner Eintrag, z. B. für Live-Nachschub.</summary>
+    public bool Accepts(LogEntry entry) => Levels[(int)entry.Level] && MatchesIgnoringLevel(entry);
+
+    /// <summary>Zeit, Spalten und Text – alles außer dem Level (das zählt getrennt für die Level-Pillen).</summary>
+    public bool MatchesIgnoringLevel(LogEntry entry)
     {
-        foreach (var column in Columns)
-            if (!column.Matches(entry)) return false;
-        return true;
-    }
-
-    private Utf8TextMatcher? matcher;
-    private Utf8TextMatcher Matcher => matcher ??= new Utf8TextMatcher(Text ?? "");
-
-    /// <summary>Durchsucht Rohtext (alle Spalten inkl. Fortsetzungszeilen) und PC-Namen.</summary>
-    private bool Matches(LogEntry entry, string text, Regex? regex) => regex != null
-        ? regex.IsMatch(entry.RawText) || regex.IsMatch(entry.Machine)
-        : Matcher.IsMatch(entry.RawUtf8) || entry.Machine.Contains(text, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>Für Live-Nachschub: einzelner Eintrag ohne Zählung.</summary>
-    public bool Accepts(LogEntry entry)
-    {
-        if (!Levels[(int)entry.Level]) return false;
         if (From is { } from && entry.Timestamp < from) return false;
         if (To is { } to && entry.Timestamp > to) return false;
-        if (!MatchesColumns(entry)) return false;
-        if (string.IsNullOrEmpty(Text)) return true;
-        return Matches(entry, Text, Regex);
+        foreach (var column in Columns)
+            if (!column.Matches(entry)) return false;
+        return string.IsNullOrEmpty(Text) || MatchesText(entry);
     }
+
+    /// <summary>Durchsucht Rohtext (alle Spalten inkl. Fortsetzungszeilen) und PC-Namen.</summary>
+    private bool MatchesText(LogEntry entry) => Regex is { } pattern
+        ? pattern.IsMatch(entry.RawText) || pattern.IsMatch(entry.Machine)
+        : Matcher.IsMatch(entry.RawUtf8) || entry.Machine.Contains(Text!, StringComparison.OrdinalIgnoreCase);
 }

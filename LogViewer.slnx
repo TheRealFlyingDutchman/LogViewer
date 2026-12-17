@@ -6,6 +6,7 @@
     <Project Path="tests/LogViewer.Tests/LogViewer.Tests.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
     <File Path="Directory.Build.props" />
     <File Path="version.json" />
     <File Path="README.md" />

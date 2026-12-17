@@ -46,8 +46,6 @@ public sealed class ColumnFilter
         _ => value(entry).Contains(Text!, StringComparison.OrdinalIgnoreCase),
     };
 
-    public string ValueOf(LogEntry entry) => value(entry);
-
     /// <summary>Kurztext für den Chip, z. B. „Api, Db“, „ohne Printer“, „enthält „4012““.</summary>
     public string Description => Mode switch
     {

@@ -1,4 +1,3 @@
-using System.Text;
 using LogViewer.Configuration;
 using LogViewer.Models;
 using LogViewer.Parsing;

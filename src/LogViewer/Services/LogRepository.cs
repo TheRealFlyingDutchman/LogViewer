@@ -180,10 +180,10 @@ public sealed class LogRepository
         new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan);
 
     /// <summary>Führt die zeitlich sortierten Einträge mehrerer Dateien zu einer Liste zusammen (k-Wege-Merge).</summary>
-    public IReadOnlyList<LogEntry> Merge(IEnumerable<LogFileInfo> files)
+    public List<LogEntry> Merge(IEnumerable<LogFileInfo> files)
     {
         var lists = files.Select(EntriesOf).Where(l => l.Count > 0).ToList();
-        if (lists.Count == 0) return Array.Empty<LogEntry>();
+        if (lists.Count == 0) return new List<LogEntry>();
         if (lists.Count == 1) return lists[0].ToList();
 
         var result = new List<LogEntry>(lists.Sum(l => l.Count));

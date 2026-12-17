@@ -4,6 +4,10 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- Code-Style-Regeln (.editorconfig) auch beim Build prüfen; IDE0005 braucht die XML-Doku-Erzeugung -->
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
   </PropertyGroup>
 
   <!-- Versionierung aus Git-Historie + version.json (Nerdbank.GitVersioning) für alle Projekte -->

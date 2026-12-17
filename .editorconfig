@@ -1,0 +1,22 @@
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{xaml,csproj,props,slnx,json}]
+indent_size = 2
+
+[*.xaml]
+indent_size = 4
+
+[*.cs]
+# Aufräum-Regeln: ungenutzter Code fällt beim Build als Warnung auf
+dotnet_diagnostic.IDE0005.severity = warning   # unnötige usings
+dotnet_diagnostic.IDE0051.severity = warning   # ungenutzte private Member
+dotnet_diagnostic.IDE0052.severity = warning   # private Member nur geschrieben, nie gelesen
+dotnet_diagnostic.IDE0059.severity = warning   # unnötige Zuweisung
+dotnet_diagnostic.IDE0060.severity = warning   # ungenutzter Parameter

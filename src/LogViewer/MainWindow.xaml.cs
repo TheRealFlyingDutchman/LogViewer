@@ -1,10 +1,9 @@
 ﻿using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -24,7 +23,6 @@ namespace LogViewer;
 /// </summary>
 public partial class MainWindow : Window
 {
-    private const string PropertyTagPrefix = "prop:";
     private readonly MainViewModel viewModel;
     private readonly AppSettings settings;
     private DataGridColumn? contextColumn;
@@ -47,7 +45,8 @@ public partial class MainWindow : Window
         viewModel.PropertyChanged += ViewModel_PropertyChanged;
         viewModel.PropertyColumnsChanged += RebuildPropertyColumns;
         viewModel.ColumnFiltersChanged += UpdateColumnFilterMarks;
-        Grid.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(Grid_HeaderButtonClick));
+        viewModel.TimeFilter.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(TimeFilterViewModel.HasFilter)) UpdateColumnFilterMarks(); };
+        Grid.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(Grid_HeaderButtonClick));
         UpdateColumnFilterMarks();
         viewModel.ScrollToRequested += entry => Dispatcher.BeginInvoke(() => { Grid.ScrollIntoView(entry); });
         viewModel.EntriesAppended += OnEntriesAppended;
@@ -108,7 +107,6 @@ public partial class MainWindow : Window
             case nameof(MainViewModel.DetailsVisible): ApplyDetailsVisibility(); break;
             case nameof(MainViewModel.FolderPath): UpdateEmptyHint(); break;
             case nameof(MainViewModel.ColorByMachine): ApplyColorMode(); break;
-            case nameof(MainViewModel.HasTimeFilter): UpdateColumnFilterMarks(); break;
         }
     }
 
@@ -134,56 +132,20 @@ public partial class MainWindow : Window
     private void ApplyColorMode()
     {
         Grid.RowStyle = (Style)FindResource(viewModel.ColorByMachine ? "LogRowByPc" : "LogRow");
-        var pcColumn = Grid.Columns.FirstOrDefault(c => ColumnKey(c) == "PC");
+        var pcColumn = Grid.Columns.FirstOrDefault(c => FilterKey(c) == "PC");
         if (pcColumn != null) pcColumn.Visibility = viewModel.ColorByMachine ? Visibility.Collapsed : Visibility.Visible;
     }
 
     // ───────────── Zeitfilter ─────────────
 
-    private bool syncingCalendar;
-
-    /// <summary>Kalender beim Öffnen auf den vorbelegten Bereich setzen.</summary>
-    private void TimePopup_Opened(object? sender, EventArgs e)
-    {
-        syncingCalendar = true;
-        try
-        {
-            RangeCalendar.SelectedDates.Clear();
-            if (viewModel.CustomFromDate is { } from)
-            {
-                var to = viewModel.CustomToDate ?? from;
-                if (to < from) to = from;
-                RangeCalendar.SelectedDates.AddRange(from, to);
-                RangeCalendar.DisplayDate = to;
-            }
-            else RangeCalendar.DisplayDate = DateTime.Today;
-        }
-        finally { syncingCalendar = false; }
-    }
-
-    /// <summary>Ein Tag = genau dieser Tag; ein gezogener Bereich = von erstem bis letztem Tag.</summary>
-    private void RangeCalendar_SelectedDatesChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (syncingCalendar || RangeCalendar.SelectedDates.Count == 0) return;
-        var days = RangeCalendar.SelectedDates;
-        var first = days.Min();
-        var last = days.Max();
-        viewModel.CustomFromDate = first;
-        viewModel.CustomToDate = last;
-        // Ohne Uhrzeit gilt der ganze Tag; eine Bis-Uhrzeit vom vorherigen Bereich würde sonst überraschen.
-        if (string.IsNullOrWhiteSpace(viewModel.CustomFromTime)) viewModel.CustomFromTime = "00:00";
-        // Klick im Kalender soll die Maus nicht „festhalten“ (bekanntes WPF-Verhalten).
-        Mouse.Capture(null);
-    }
-
     private void RangeFromHere_Click(object sender, RoutedEventArgs e)
     {
-        if ((contextEntry ?? viewModel.SelectedEntry) is { } entry) viewModel.SetRangeBoundary(entry, isStart: true);
+        if ((contextEntry ?? viewModel.SelectedEntry) is { } entry) viewModel.TimeFilter.SetBoundary(entry.Timestamp, isStart: true);
     }
 
     private void RangeToHere_Click(object sender, RoutedEventArgs e)
     {
-        if ((contextEntry ?? viewModel.SelectedEntry) is { } entry) viewModel.SetRangeBoundary(entry, isStart: false);
+        if ((contextEntry ?? viewModel.SelectedEntry) is { } entry) viewModel.TimeFilter.SetBoundary(entry.Timestamp, isStart: false);
     }
 
     private void UpdateEmptyHint() =>
@@ -259,6 +221,8 @@ public partial class MainWindow : Window
         _ => "",
     };
 
+    private static bool IsPropertyColumn(DataGridColumn column) => FilterKey(column).StartsWith(LogColumns.PropertyPrefix, StringComparison.Ordinal);
+
     /// <summary>Feste Spalten aus dem XAML bekommen ein Kopf-Objekt mit Filterzustand.</summary>
     private void WrapColumnHeaders()
     {
@@ -268,18 +232,17 @@ public partial class MainWindow : Window
 
     private void RebuildPropertyColumns()
     {
-        foreach (var old in Grid.Columns.Where(c => c.SortMemberPath?.StartsWith(PropertyTagPrefix, StringComparison.Ordinal) == true).ToList())
+        foreach (var old in Grid.Columns.Where(IsPropertyColumn).ToList())
         {
             RememberColumn(old);
             Grid.Columns.Remove(old);
         }
-        var messageIndex = Grid.Columns.IndexOf(Grid.Columns.First(c => ColumnKey(c) == "Nachricht"));
+        var messageIndex = Grid.Columns.IndexOf(Grid.Columns.First(c => FilterKey(c) == LogColumns.Message));
         foreach (var name in viewModel.PropertyColumns)
         {
             var column = new DataGridTextColumn
             {
                 Header = new Views.ColumnHeaderInfo(name, LogColumns.ForProperty(name)),
-                SortMemberPath = PropertyTagPrefix + name,
                 Width = 110,
                 Binding = new Binding($"[{name}]") { Mode = BindingMode.OneTime },
                 ElementStyle = (Style)FindResource("CellText"),
@@ -345,7 +308,7 @@ public partial class MainWindow : Window
             var key = FilterKey(column);
             if (column.Header is not Views.ColumnHeaderInfo info) continue;
             info.IsFilterable = key != LogColumns.Level;
-            info.IsActive = active.Contains(key) || (key == LogColumns.Time && viewModel.HasTimeFilter);
+            info.IsActive = active.Contains(key) || (key == LogColumns.Time && viewModel.TimeFilter.HasFilter);
         }
     }
 
@@ -358,14 +321,11 @@ public partial class MainWindow : Window
 
     private void OpenColumnFilter(string key, FrameworkElement anchor)
     {
-        if (key == LogColumns.Time) { viewModel.IsTimePopupOpen = true; return; }
+        if (key == LogColumns.Time) { viewModel.TimeFilter.IsPopupOpen = true; return; }
         if (key == LogColumns.Level) return;
         ColumnFilterPopup.PlacementTarget = anchor;
         _ = viewModel.OpenColumnFilterAsync(key);
     }
-
-    private void ColumnFilterPopup_Opened(object? sender, EventArgs e) =>
-        Dispatcher.BeginInvoke(() => { ColumnFilterSearch.Focus(); Keyboard.Focus(ColumnFilterSearch); }, System.Windows.Threading.DispatcherPriority.Input);
 
     private void FilterChip_Click(object sender, RoutedEventArgs e)
     {
@@ -471,7 +431,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async System.Threading.Tasks.Task JumpAsync(SearchHit hit)
+    private async Task JumpAsync(SearchHit hit)
     {
         await viewModel.JumpToHitAsync(hit);
         if (viewModel.SelectedEntry != null)

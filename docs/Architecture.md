@@ -10,10 +10,12 @@ src/LogViewer/
 ├─ Services/        LogRepository, LogFilter,               – Ordner, Cache, Live-Nachlesen, Filter, Suche,
 │                   GlobalSearchService, TimeRange,           Zeitraum, Einstellungen, Beispieldaten
 │                   AppSettings, SampleLogGenerator
-├─ ViewModels/      MainViewModel, SidebarItems, MachineColors
-├─ Views/           Converters
+├─ ViewModels/      MainViewModel, TimeFilterViewModel,       – Zustand der Oberfläche
+│                   ColumnFilterEditor, SidebarItems, MachineColors
+├─ Views/           TimeFilterPanel, ColumnFilterPanel,      – Popup-Inhalte, Spaltenkopf-Objekt, Konverter
+│                   ColumnHeaderInfo, Converters
 ├─ Infrastructure/  ObservableObject, RelayCommand,         – kleine Eigenbauten statt MVVM-Toolkit
-│                   EntryCollection, SingleInstance, Foreground, ClipboardHelper
+│                   EntryCollection, SingleInstance, Foreground, ClipboardHelper, AppInfo
 ├─ Themes/          Colors.xaml, Controls.xaml, LogGrid.xaml
 └─ MainWindow.xaml, App.xaml
 tests/LogViewer.Tests/   xUnit: Konfiguration, Parser, Repository, Filter, Suche

@@ -13,12 +13,16 @@ public sealed class MachineGroupViewModel : ObservableObject
     private bool isExpanded = true;
     private bool isSelected;
     private readonly Action expandedChanged;
+    private readonly Action checkedChanged;
 
-    public MachineGroupViewModel(string name, Action expandedChanged)
+    /// <param name="expandedChanged">Auf-/Zuklappen → Liste neu aufbauen.</param>
+    /// <param name="checkedChanged">Angehakte Dateien geändert → neu laden.</param>
+    public MachineGroupViewModel(string name, Action expandedChanged, Action checkedChanged)
     {
         Name = name;
         Brush = MachineColors.Get(name);
         this.expandedChanged = expandedChanged;
+        this.checkedChanged = checkedChanged;
     }
 
     public string Name { get; }
@@ -38,7 +42,7 @@ public sealed class MachineGroupViewModel : ObservableObject
             // Klick auf "teilweise" → alle an.
             var check = value ?? true;
             foreach (var file in Files.Where(f => f.CanCheck)) file.SetChecked(check, notify: false);
-            Files.FirstOrDefault()?.NotifyChanged();
+            checkedChanged();
             OnPropertyChanged();
         }
     }
@@ -53,10 +57,12 @@ public sealed class MachineGroupViewModel : ObservableObject
 
     public string Summary => $"{Files.Count(f => f.IsChecked)}/{Files.Count}";
 
-    public void Refresh()
+    /// <summary>Eine Datei wurde an-/abgehakt.</summary>
+    internal void FileCheckedChanged(bool notify)
     {
         OnPropertyChanged(nameof(IsChecked));
         OnPropertyChanged(nameof(Summary));
+        if (notify) checkedChanged();
     }
 }
 
@@ -66,13 +72,11 @@ public sealed class FileItemViewModel : ObservableObject
     private bool isChecked;
     private bool isSelected;
     private int entryCount = -1;
-    private readonly Action<FileItemViewModel> checkedChanged;
 
-    public FileItemViewModel(LogFileInfo info, MachineGroupViewModel group, Action<FileItemViewModel> checkedChanged)
+    public FileItemViewModel(LogFileInfo info, MachineGroupViewModel group)
     {
         Info = info;
         Group = group;
-        this.checkedChanged = checkedChanged;
     }
 
     public LogFileInfo Info { get; }
@@ -98,12 +102,8 @@ public sealed class FileItemViewModel : ObservableObject
     {
         if (!CanCheck) value = false;
         if (!SetField(ref isChecked, value, nameof(IsChecked))) return;
-        Group.Refresh();
-        if (notify) checkedChanged(this);
+        Group.FileCheckedChanged(notify);
     }
-
-    /// <summary>Meldet eine Sammeländerung (z. B. ganzer PC) einmalig an das Hauptmodell.</summary>
-    public void NotifyChanged() => checkedChanged(this);
 
     public bool IsSelected { get => isSelected; set => SetField(ref isSelected, value); }
 
