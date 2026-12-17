@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LogViewer/LogViewer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LogViewer.Tests/LogViewer.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="version.json" />
+    <File Path="README.md" />
+    <File Path="docs/LogFormats.md" />
+    <File Path="docs/Architecture.md" />
+    <File Path=".gitignore" />
+  </Folder>
+</Solution>

@@ -1,0 +1,28 @@
+{
+  // Mitgelieferte Standardkonfiguration. Liegt im Log-Ordner eine eigene LogFormats.json, wird diese verwendet.
+  // Beschreibung aller Felder: docs/LogFormats.md
+  "formats": [
+    {
+      "name": "App-Log",
+      "type": "Delimited",
+      "filePatterns": [ "*_app_*.log" ],
+      "encoding": "utf-8",
+      "delimiter": "|",
+      "columns": [ "Timestamp", "Level", "Thread", "Source", "Message" ],
+      "timestampFormat": "yyyy-MM-dd HH:mm:ss.fff",
+      "levels": { "INF": "Information", "WRN": "Warning", "ERR": "Error", "FTL": "Critical" },
+      "multiline": "AppendToException",
+      "machinePattern": "^(?<machine>[^_]+)_"
+    },
+    {
+      "name": "Standard",
+      "type": "Delimited",
+      "filePatterns": [ "*.log", "*.txt" ],
+      "encoding": "utf-8",
+      "delimiter": "|",
+      "columns": [ "Timestamp", "Level", "Source", "Message" ],
+      "timestampFormat": "yyyy-MM-dd HH:mm:ss.fff",
+      "multiline": "AppendToMessage"
+    }
+  ]
+}

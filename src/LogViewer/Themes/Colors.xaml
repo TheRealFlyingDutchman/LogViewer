@@ -1,0 +1,51 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Helles, modernes Farbschema. Alle Farben zentral hier. -->
+    <Color x:Key="AccentColor">#2563EB</Color>
+
+    <SolidColorBrush x:Key="WindowBrush" Color="#F4F6F9" />
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SurfaceAltBrush" Color="#F8FAFC" />
+    <SolidColorBrush x:Key="BorderBrush" Color="#E2E6EC" />
+    <SolidColorBrush x:Key="BorderStrongBrush" Color="#CBD2DC" />
+    <SolidColorBrush x:Key="TextBrush" Color="#1E293B" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#64748B" />
+    <SolidColorBrush x:Key="TextFaintBrush" Color="#94A3B8" />
+    <SolidColorBrush x:Key="HoverBrush" Color="#EEF2F7" />
+    <SolidColorBrush x:Key="PressedBrush" Color="#E2E8F0" />
+
+    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#EAF1FF" />
+    <SolidColorBrush x:Key="AccentSoftBorderBrush" Color="#BFD3FE" />
+    <SolidColorBrush x:Key="SelectionBrush" Color="#DCE8FF" />
+    <SolidColorBrush x:Key="SelectionInactiveBrush" Color="#E8EEF7" />
+
+    <!-- Log-Level: Text, Badge-Hintergrund, Zeilen-Tönung -->
+    <SolidColorBrush x:Key="TraceBrush" Color="#94A3B8" />
+    <SolidColorBrush x:Key="DebugBrush" Color="#64748B" />
+    <SolidColorBrush x:Key="InfoBrush" Color="#2563EB" />
+    <SolidColorBrush x:Key="WarningBrush" Color="#B45309" />
+    <SolidColorBrush x:Key="ErrorBrush" Color="#DC2626" />
+    <SolidColorBrush x:Key="CriticalBrush" Color="#991B1B" />
+    <SolidColorBrush x:Key="UnknownBrush" Color="#94A3B8" />
+
+    <SolidColorBrush x:Key="TraceSoftBrush" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="DebugSoftBrush" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="InfoSoftBrush" Color="#EAF1FF" />
+    <SolidColorBrush x:Key="WarningSoftBrush" Color="#FEF3C7" />
+    <SolidColorBrush x:Key="ErrorSoftBrush" Color="#FEE2E2" />
+    <SolidColorBrush x:Key="CriticalSoftBrush" Color="#FECACA" />
+
+    <SolidColorBrush x:Key="WarningRowBrush" Color="#FFFBEB" />
+    <SolidColorBrush x:Key="ErrorRowBrush" Color="#FEF2F2" />
+    <SolidColorBrush x:Key="CriticalRowBrush" Color="#FDE4E4" />
+
+    <SolidColorBrush x:Key="DangerSoftBrush" Color="#FEF2F2" />
+    <SolidColorBrush x:Key="DangerBorderBrush" Color="#FECACA" />
+    <SolidColorBrush x:Key="SuccessBrush" Color="#16A34A" />
+
+    <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas</FontFamily>
+    <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+</ResourceDictionary>

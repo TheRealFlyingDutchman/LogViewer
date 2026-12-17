@@ -1,0 +1,280 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:views="clr-namespace:LogViewer.Views">
+
+    <views:LevelConverter x:Key="Level" />
+    <views:MachineBrushConverter x:Key="MachineBrush" />
+    <views:VisibilityConverter x:Key="Visible" />
+    <views:TimestampConverter x:Key="Timestamp" />
+    <views:InvertBoolConverter x:Key="InvertBool" />
+    <views:SameObjectConverter x:Key="SameObject" />
+
+    <!-- ───────── Log-Tabelle ───────── -->
+    <Style x:Key="LogGrid" TargetType="DataGrid">
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="GridLinesVisibility" Value="Horizontal" />
+        <Setter Property="HorizontalGridLinesBrush" Value="#F1F4F8" />
+        <Setter Property="HeadersVisibility" Value="Column" />
+        <Setter Property="AutoGenerateColumns" Value="False" />
+        <Setter Property="IsReadOnly" Value="True" />
+        <Setter Property="CanUserSortColumns" Value="False" />
+        <Setter Property="CanUserReorderColumns" Value="True" />
+        <Setter Property="CanUserResizeRows" Value="False" />
+        <Setter Property="CanUserAddRows" Value="False" />
+        <Setter Property="SelectionMode" Value="Extended" />
+        <Setter Property="SelectionUnit" Value="FullRow" />
+        <Setter Property="EnableRowVirtualization" Value="True" />
+        <Setter Property="EnableColumnVirtualization" Value="True" />
+        <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
+        <Setter Property="VirtualizingPanel.ScrollUnit" Value="Item" />
+        <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="RowHeaderWidth" Value="0" />
+    </Style>
+
+    <Style TargetType="DataGridColumnHeader">
+        <Setter Property="Background" Value="{StaticResource SurfaceAltBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="DataGridColumnHeader">
+                    <Grid>
+                        <Border x:Name="Bd" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="8,0,4,0">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{StaticResource SurfaceAltBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Content.IsActive, RelativeSource={RelativeSource TemplatedParent}}" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter VerticalAlignment="Center" />
+                                <!-- Trichter: öffnet den Spaltenfilter (Klick wird im Fenster über Tag="ColumnFilter" erkannt) -->
+                                <Button x:Name="FilterButton" Grid.Column="1" Tag="ColumnFilter" VerticalAlignment="Center" Margin="4,0,0,0"
+                                        Width="20" Height="20" Padding="0" MinHeight="0" MinWidth="0" Cursor="Hand" Focusable="False" ToolTip="Spalte filtern"
+                                        Visibility="{Binding Content.IsFilterable, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Visible}}">
+                                    <Button.Style>
+                                        <Style TargetType="Button">
+                                            <Setter Property="Foreground" Value="#B4BECC" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource TemplatedParent}}" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Content.IsActive, RelativeSource={RelativeSource TemplatedParent}}" Value="True">
+                                                    <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="B" Background="Transparent" CornerRadius="4">
+                                                <TextBlock Style="{StaticResource Icon}" Text="&#xE71C;" FontSize="11" Foreground="{TemplateBinding Foreground}" />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="B" Property="Background" Value="{StaticResource PressedBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </Grid>
+                        </Border>
+                        <Border Width="1" Margin="0,8" HorizontalAlignment="Right" Background="{StaticResource BorderBrush}" />
+                        <Thumb x:Name="PART_RightHeaderGripper" HorizontalAlignment="Right" Width="6" Cursor="SizeWE" Opacity="0" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource HoverBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="LogRow" TargetType="DataGridRow">
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Level}" Value="Trace">
+                <Setter Property="Foreground" Value="{StaticResource TextFaintBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Level}" Value="Debug">
+                <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Level}" Value="Warning">
+                <Setter Property="Background" Value="{StaticResource WarningRowBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Level}" Value="Error">
+                <Setter Property="Background" Value="{StaticResource ErrorRowBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Level}" Value="Critical">
+                <Setter Property="Background" Value="{StaticResource CriticalRowBrush}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </DataTrigger>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{StaticResource HoverBrush}" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Background" Value="{StaticResource SelectionBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- Zeilen nach PC: helle Tönung + Farbstreifen links; Level bleibt am Badge und an der Schriftfarbe erkennbar -->
+    <Style x:Key="LogRowByPc" TargetType="DataGridRow">
+        <Setter Property="Background" Value="{Binding Machine, Converter={StaticResource MachineBrush}, ConverterParameter=soft}" />
+        <Setter Property="BorderBrush" Value="{Binding Machine, Converter={StaticResource MachineBrush}}" />
+        <Setter Property="BorderThickness" Value="4,0,0,0" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Level}" Value="Trace">
+                <Setter Property="Foreground" Value="{StaticResource TextFaintBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Level}" Value="Debug">
+                <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Level}" Value="Error">
+                <Setter Property="Foreground" Value="#B91C1C" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Level}" Value="Critical">
+                <Setter Property="Foreground" Value="#991B1B" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </DataTrigger>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{StaticResource HoverBrush}" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Background" Value="{StaticResource SelectionBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="LogCell" TargetType="DataGridCell">
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="DataGridCell">
+                    <Border Background="Transparent" Padding="8,0" SnapsToDevicePixels="True">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="Background" Value="Transparent" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="CellText" TargetType="TextBlock">
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Zeit/Zahlen: UI-Schrift mit gleich breiten Ziffern – kompakter als Monospace -->
+    <Style x:Key="TimeCellText" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+        <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+    </Style>
+
+    <Style x:Key="MonoCellText" TargetType="TextBlock" BasedOn="{StaticResource CellText}">
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+        <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+    </Style>
+
+    <!-- Level-Badge -->
+    <DataTemplate x:Key="LevelBadge">
+        <Border Background="{Binding Level, Converter={StaticResource Level}, ConverterParameter=soft}" CornerRadius="4" Padding="5,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Level, Converter={StaticResource Level}}" Foreground="{Binding Level, Converter={StaticResource Level}, ConverterParameter=fg}"
+                       FontFamily="{StaticResource MonoFont}" FontSize="11" FontWeight="SemiBold" />
+        </Border>
+    </DataTemplate>
+
+    <!-- PC: Farbstreifen + Name -->
+    <DataTemplate x:Key="MachineCell">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Border Width="8" Height="8" CornerRadius="4" Background="{Binding Machine, Converter={StaticResource MachineBrush}}" Margin="0,0,6,0" />
+            <TextBlock Text="{Binding Machine}" Style="{StaticResource CellText}" />
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- ───────── Dateiliste ───────── -->
+    <Style x:Key="SidebarItem" TargetType="ListBoxItem">
+        <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+        <Setter Property="Padding" Value="6,3" />
+        <Setter Property="Margin" Value="4,0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource HoverBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource SelectionBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ───────── Einfache Listen (Details, Suchergebnisse) ───────── -->
+    <Style x:Key="PlainListItem" TargetType="ListBoxItem">
+        <Setter Property="Padding" Value="12,3" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Bd" Background="Transparent" Padding="{TemplateBinding Padding}" BorderBrush="#F1F4F8" BorderThickness="0,0,0,1">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceAltBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource SelectionBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="PlainList" TargetType="ListBox">
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource PlainListItem}" />
+        <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    </Style>
+</ResourceDictionary>
